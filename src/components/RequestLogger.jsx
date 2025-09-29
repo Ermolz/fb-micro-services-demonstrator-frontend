@@ -39,14 +39,14 @@ export default function RequestLogger() {
 
   const formatContent = (content, contentType) => {
     if (!content) return 'No content'
-    
+
     if (typeof content === 'string' && content.trim().startsWith('<!DOCTYPE') || content.includes('<html')) {
       return content
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/\n/g, '<br>')
     }
-    
+
     if (typeof content === 'string' && (content.startsWith('{') || content.startsWith('['))) {
       try {
         const parsed = JSON.parse(content)
@@ -55,11 +55,11 @@ export default function RequestLogger() {
         return content
       }
     }
-    
+
     if (typeof content === 'object') {
       return formatJson(content)
     }
-    
+
     return String(content)
   }
 
