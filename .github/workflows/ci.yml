@@ -1,0 +1,212 @@
+name: CI
+
+on:
+  push:
+    branches: [ master, main, develop ]
+  pull_request:
+    branches: [ master, main, develop ]
+
+jobs:
+  build-and-lint:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run ESLint
+      continue-on-error: true
+      run: npm run lint
+      id: lint
+
+    - name: Parse ESLint errors and generate report
+      if: always()
+      run: |
+        if [ -f "eslint-report.json" ]; then
+          echo "## ESLint Error Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Parse JSON using node
+          ERROR_COUNT=$(node -e "const fs=require('fs'); try { const d=JSON.parse(fs.readFileSync('eslint-report.json','utf8')); const f=Array.isArray(d)?d:[d]; console.log(f.reduce((s,f)=>s+(f.errorCount||0),0)); } catch(e) { console.log(0); }")
+          WARNING_COUNT=$(node -e "const fs=require('fs'); try { const d=JSON.parse(fs.readFileSync('eslint-report.json','utf8')); const f=Array.isArray(d)?d:[d]; console.log(f.reduce((s,f)=>s+(f.warningCount||0),0)); } catch(e) { console.log(0); }")
+          
+          # Generate detailed report
+          node << 'NODE_SCRIPT'
+          const fs = require('fs');
+          try {
+            const reportData = JSON.parse(fs.readFileSync('eslint-report.json', 'utf8'));
+            const files = Array.isArray(reportData) ? reportData : [reportData];
+            const issues = [];
+            
+            files.forEach(file => {
+              if (file.messages && file.messages.length > 0) {
+                file.messages.forEach(msg => {
+                  const filePath = (file.filePath || 'unknown').replace(process.cwd() + '/', '');
+                  issues.push({
+                    file: filePath,
+                    line: msg.line || '?',
+                    column: msg.column || '?',
+                    severity: msg.severity === 2 ? 'ERROR' : 'WARNING',
+                    message: msg.message || '',
+                    rule: msg.ruleId || 'unknown'
+                  });
+                });
+              }
+            });
+            
+            let reportContent = `ESLint Report\n`;
+            reportContent += `${'='.repeat(50)}\n\n`;
+            reportContent += `Total Errors: ${files.reduce((s, f) => s + (f.errorCount || 0), 0)}\n`;
+            reportContent += `Total Warnings: ${files.reduce((s, f) => s + (f.warningCount || 0), 0)}\n\n`;
+            
+            if (issues.length > 0) {
+              reportContent += `Detailed Issues (showing first 100):\n`;
+              reportContent += `${'='.repeat(50)}\n\n`;
+              
+              issues.slice(0, 100).forEach(issue => {
+                reportContent += `${issue.file}:${issue.line}:${issue.column} - ${issue.severity}\n`;
+                reportContent += `  ${issue.message}\n`;
+                reportContent += `  Rule: ${issue.rule}\n\n`;
+              });
+              
+              if (issues.length > 100) {
+                reportContent += `\n... and ${issues.length - 100} more issues (see full report in artifacts)\n`;
+              }
+            } else {
+              reportContent += `No issues found!\n`;
+            }
+            
+            fs.writeFileSync('eslint-detailed-report.txt', reportContent);
+          } catch (error) {
+            fs.writeFileSync('eslint-detailed-report.txt', `Error parsing ESLint report: ${error.message}\n`);
+          }
+          NODE_SCRIPT
+          
+          echo "### Statistics" >> $GITHUB_STEP_SUMMARY
+          echo "- **Errors**: $ERROR_COUNT" >> $GITHUB_STEP_SUMMARY
+          echo "- **Warnings**: $WARNING_COUNT" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "$ERROR_COUNT" -gt 0 ] || [ "$WARNING_COUNT" -gt 0 ]; then
+            echo "### Detailed Issues" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            if [ -f "eslint-detailed-report.txt" ]; then
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              head -150 eslint-detailed-report.txt >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+            fi
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo " Full report available in artifacts: \`eslint-detailed-report.txt\`" >> $GITHUB_STEP_SUMMARY
+          else
+            echo " **No ESLint errors or warnings found!**" >> $GITHUB_STEP_SUMMARY
+          fi
+        else
+          echo "ESLint report file not found" >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Upload ESLint results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: eslint-report-${{ matrix.node-version }}
+        path: |
+          eslint-report.json
+          eslint-detailed-report.txt
+        if-no-files-found: ignore
+
+    - name: Run build
+      run: npm run build
+      id: build
+
+    - name: Check build artifacts
+      run: |
+        if [ ! -d "dist" ]; then
+          echo "Build failed: dist directory not found"
+          exit 1
+        fi
+        if [ ! -f "dist/index.html" ]; then
+          echo "Build failed: dist/index.html not found"
+          exit 1
+        fi
+        echo "Build successful: dist directory contains files"
+        ls -la dist/
+
+    - name: Generate build report
+      if: always()
+      run: |
+        echo "## Build Report" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### Node.js Version: ${{ matrix.node-version }}" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        
+        if [ "${{ steps.build.outcome }}" == "success" ]; then
+          echo "**Build Status**: Success" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Build Output:**" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          du -sh dist/ >> $GITHUB_STEP_SUMMARY
+          find dist -type f | wc -l | xargs echo "Files:" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+        else
+          echo "**Build Status**: Failed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Error**: Build process failed. Check logs for details." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Build Error Details" >> $GITHUB_STEP_SUMMARY
+          echo "Please check the build logs above for specific error messages." >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Upload build artifacts
+      if: steps.build.outcome == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-artifacts-${{ matrix.node-version }}
+        path: dist/
+        retention-days: 7
+
+  summary:
+    runs-on: ubuntu-latest
+    needs: build-and-lint
+    if: always()
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+
+    - name: Generate final report
+      run: |
+        echo "# CI/CD Build and Lint Report" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "## Summary" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "This report contains the results of build and lint checks across different Node.js versions." >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### Artifacts" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "- **Build artifacts**: Available for download (if build succeeded)" >> $GITHUB_STEP_SUMMARY
+        echo "- **ESLint reports**: Available if any issues were found" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### How to View Reports" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "1. Check individual job results above for detailed build and lint information" >> $GITHUB_STEP_SUMMARY
+        echo "2. Download artifacts from the Actions tab to view ESLint JSON reports" >> $GITHUB_STEP_SUMMARY
+        echo "3. Review the summary sections in each job for quick status overview" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "**Note**: All errors and warnings are detailed in the job summaries above." >> $GITHUB_STEP_SUMMARY
+
