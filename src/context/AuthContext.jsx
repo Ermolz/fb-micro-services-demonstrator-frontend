@@ -1,41 +1,41 @@
-import React, { createContext, useContext, useMemo, useState } from 'react'
-import { useApi } from './ApiContext.jsx'
+import React, { createContext, useContext, useState } from 'react'
+import { useApi } from './ApiContext'
 
-const AuthContext = createContext(null)
+const AuthContext = createContext()
 
 export function AuthProvider({ children }) {
-  const { api } = useApi()
-  const [accessToken, setAccessToken] = useState('')
-  const [user, setUser] = useState(null)
+    const { api, setToken } = useApi()
+    const [user, setUser] = useState(null)
+    const [isAuthenticated, setIsAuthenticated] = useState(false)
 
-  function setTokens({ access }) {
-    setAccessToken(access || '')
-    window.__auth_token = access || ''
-  }
+    const login = async (creds) => {
+        const response = await api.auth.login(creds)
+        if (response.token) {
+            setToken(response.token)
+            setIsAuthenticated(true)
+            // Якщо сервер повертає юзера, зберігаємо його, якщо ні - імітуємо або беремо з creds
+            setUser(response.user || { email: creds.email, id: response.user?.id || 1 })
+        }
+        return response
+    }
 
-  async function login({ email, password }) {
-    const res = await api.auth.login({ email, password })
-    setTokens({ access: res.accessToken })
-    try {
-      const me = await api.user.getMe()
-      setUser(me)
-    } catch {}
-    return res
-  }
+    // Нова функція
+    const register = async (creds) => {
+        // Викликаємо POST /api/register
+        return await api.auth.register(creds)
+    }
 
-  function logout() {
-    setTokens({ access: '' })
-    setUser(null)
-  }
+    const logout = () => {
+        setToken(null)
+        setUser(null)
+        setIsAuthenticated(false)
+    }
 
-  const value = useMemo(() => ({ accessToken, user, setUser, setTokens, login, logout }), [accessToken, user])
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+    return (
+        <AuthContext.Provider value={{ user, isAuthenticated, login, register, logout }}>
+            {children}
+        </AuthContext.Provider>
+    )
 }
 
-export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider')
-  return ctx
-}
-
-
+export const useAuth = () => useContext(AuthContext)

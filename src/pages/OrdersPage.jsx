@@ -3,40 +3,85 @@ import { Link } from 'react-router-dom'
 import { useApi } from '../context/ApiContext.jsx'
 
 export default function OrdersPage() {
-  const { api } = useApi()
-  const [orders, setOrders] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+    const { api } = useApi()
+    const [orders, setOrders] = useState([])
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState('')
 
-  useEffect(() => {
-    let active = true
-    ;(async () => {
-      try {
-        const list = await api.order.list()
-        if (active) setOrders(list || [])
-      } catch (err) {
-        if (active) setError(err?.data?.message || err.message)
-      } finally {
-        if (active) setLoading(false)
-      }
-    })()
-    return () => { active = false }
-  }, [api])
+    const fetchOrders = async () => {
+        try {
+            const data = await api.order.getAll()
+            // Postman може повертати { orders: [] } або просто []
+            setOrders(Array.isArray(data) ? data : data.orders || [])
+        } catch (err) {
+            setError(err?.data?.message || err.message)
+        } finally {
+            setLoading(false)
+        }
+    }
 
-  if (loading) return <div className="text-sm text-neutral-500">Loading...</div>
-  if (error) return <div className="text-sm text-red-600">{error}</div>
+    useEffect(() => {
+        fetchOrders()
+    }, [api])
 
-  return (
-    <div>
-      <h2 className="text-xl font-semibold mb-3">Orders</h2>
-      <ul className="divide-y divide-neutral-200 border border-neutral-200 rounded">
-        {(orders || []).map(o => (
-          <li key={o.id} className="px-3 py-2 flex items-center justify-between">
-            <span className="font-mono">#{o.id} — {o.status}</span>
-            <Link className="text-blue-600 hover:underline" to={`/payment/${o.id}`}>Pay</Link>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
+    const createTestOrder = async () => {
+        try {
+            setLoading(true)
+            await api.order.create({
+                product_name: "Test Product " + Math.floor(Math.random() * 100),
+                quantity: 1,
+                price: 199.99
+            })
+            await fetchOrders() // Refresh list
+        } catch (err) {
+            alert(err.message)
+            setLoading(false)
+        }
+    }
+
+    if (loading && orders.length === 0) return <div className="p-4">Loading...</div>
+
+    return (
+        <div className="space-y-6">
+            <div className="flex justify-between items-center">
+                <h2 className="text-2xl font-bold text-gray-800">Orders</h2>
+                <button
+                    onClick={createTestOrder}
+                    className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition-colors"
+                >
+                    + New Order
+                </button>
+            </div>
+
+            {error && <div className="text-red-600 p-3 bg-red-50 rounded">{error}</div>}
+
+            <div className="bg-white shadow rounded-lg overflow-hidden">
+                <ul className="divide-y divide-gray-200">
+                    {orders.length === 0 ? (
+                        <li className="p-4 text-gray-500 text-center">No orders found.</li>
+                    ) : (
+                        orders.map(o => (
+                            <li key={o.id} className="p-4 hover:bg-gray-50 transition-colors flex items-center justify-between">
+                                <div>
+                                    <p className="font-medium text-gray-900">{o.product_name}</p>
+                                    <p className="text-sm text-gray-500">Qty: {o.quantity} | ${o.price}</p>
+                                </div>
+                                <div className="flex items-center gap-3">
+                  <span className={`px-2 py-1 rounded text-xs font-medium ${o.status === 'paid' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                    {o.status || 'PENDING'}
+                  </span>
+                                    <Link
+                                        className="text-blue-600 hover:text-blue-800 font-medium text-sm"
+                                        to={`/payment/${o.id}?amount=${o.price}`}
+                                    >
+                                        Pay Now &rarr;
+                                    </Link>
+                                </div>
+                            </li>
+                        ))
+                    )}
+                </ul>
+            </div>
+        </div>
+    )
 }

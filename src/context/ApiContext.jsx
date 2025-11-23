@@ -1,35 +1,45 @@
-import React, { createContext, useContext, useMemo, useState, useEffect } from 'react'
-import { createApiClient } from '../network/apiClient.js'
+import React, { createContext, useContext, useMemo, useState } from 'react'
+import { createApiClient } from '../network/apiClient';
 
-const ApiContext = createContext(null)
+const ApiContext = createContext()
 
 export function ApiProvider({ children }) {
-  const [mode, setMode] = useState(import.meta.env.VITE_API_MODE || 'gateway')
-  const [gatewayUrl, setGatewayUrl] = useState(import.meta.env.VITE_GATEWAY_URL || '')
-  const [serviceUrls, setServiceUrls] = useState({
-    auth: import.meta.env.VITE_AUTH_URL || '',
-    user: import.meta.env.VITE_USER_URL || '',
-    order: import.meta.env.VITE_ORDER_URL || '',
-    payment: import.meta.env.VITE_PAYMENT_URL || ''
-  })
+    // 1. Ініціалізація стану токена
+    const [token, setTokenState] = useState(() => localStorage.getItem('token') || '')
 
-  const api = useMemo(() => {
-    return createApiClient({ mode, gatewayUrl, serviceUrls })
-  }, [mode, gatewayUrl, serviceUrls])
+    // 2. Обгортка для збереження в localStorage
+    const saveToken = (newToken) => {
+        if (newToken) {
+            localStorage.setItem('token', newToken)
+        } else {
+            localStorage.removeItem('token')
+        }
+        setTokenState(newToken)
+    }
 
-  useEffect(() => {
-    api.setAuthTokenGetter(() => window.__auth_token || '')
-  }, [api])
+    // 3. Створення клієнта
+    const api = useMemo(() => {
+        return createApiClient({
+            mode: 'direct',
+            serviceUrls: {
+                auth:         'http://localhost:3001',
+                user:         'http://localhost:3002',
+                order:        'http://localhost:3003',
+                payment:      'http://localhost:3004',
+                notification: 'http://localhost:3005'
+            }
+        })
+    }, [])
 
-  const value = useMemo(() => ({ mode, setMode, gatewayUrl, setGatewayUrl, serviceUrls, setServiceUrls, api }), [mode, gatewayUrl, serviceUrls, api])
+    // 4. Оновлення токена в клієнті (важливо!)
+    api.setAuthTokenGetter(() => localStorage.getItem('token') || '')
 
-  return <ApiContext.Provider value={value}>{children}</ApiContext.Provider>
+    return (
+        // ВАЖЛИВО: переконайся, що тут є setToken: saveToken
+        <ApiContext.Provider value={{ api, token, setToken: saveToken }}>
+            {children}
+        </ApiContext.Provider>
+    )
 }
 
-export function useApi() {
-  const ctx = useContext(ApiContext)
-  if (!ctx) throw new Error('useApi must be used within ApiProvider')
-  return ctx
-}
-
-
+export const useApi = () => useContext(ApiContext)

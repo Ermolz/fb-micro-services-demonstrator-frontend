@@ -1,49 +1,88 @@
 import React, { useEffect, useState } from 'react'
 import { useApi } from '../context/ApiContext.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 
 export default function UserProfile() {
-  const { api } = useApi()
-  const [profile, setProfile] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+    const { user, logout } = useAuth()
+    const { api } = useApi()
 
-  useEffect(() => {
-    let active = true
-    ;(async () => {
-      try {
-        const me = await api.user.getMe()
-        if (active) setProfile(me)
-      } catch (err) {
-        if (active) setError(err?.data?.message || err.message)
-      } finally {
-        if (active) setLoading(false)
-      }
-    })()
-    return () => { active = false }
-  }, [api])
+    const [profileData, setProfileData] = useState(null)
+    const [notifications, setNotifications] = useState([])
+    const [loading, setLoading] = useState(false)
 
-  async function onSave() {
-    setLoading(true)
-    try {
-      const res = await api.user.updateMe(profile)
-      setProfile(res)
-    } catch (err) {
-      setError(err?.data?.message || err.message)
-    } finally { setLoading(false) }
-  }
+    // Завантаження профілю та сповіщень
+    useEffect(() => {
+        if (!user?.id) return
 
-  if (loading) return <div className="text-sm text-neutral-500">Loading...</div>
-  if (error) return <div className="text-sm text-red-600">{error}</div>
-  if (!profile) return <div className="text-sm text-neutral-500">No profile</div>
+        const loadData = async () => {
+            setLoading(true)
+            try {
+                // 1. Отримуємо User Profile
+                const userData = await api.user.getById(user.id)
+                setProfileData(userData.user || userData)
 
-  return (
-    <div>
-      <h2 className="text-xl font-semibold mb-3">Profile</h2>
-      <div className="grid gap-2 max-w-sm">
-        <input className="border border-neutral-300 rounded px-3 py-2" value={profile.name || ''} onChange={e => setProfile({ ...profile, name: e.target.value })} placeholder="Name" />
-        <input className="border border-neutral-300 rounded px-3 py-2 bg-neutral-100" value={profile.email || ''} disabled placeholder="Email" />
-        <button className="bg-blue-600 text-white rounded px-3 py-2" onClick={onSave}>Save</button>
-      </div>
-    </div>
-  )
+                // 2. Отримуємо Notifications
+                const notifData = await api.notification.getByUserId(user.id)
+                setNotifications(notifData.notifications || [])
+            } catch (e) {
+                console.error("Failed to load profile data", e)
+            } finally {
+                setLoading(false)
+            }
+        }
+
+        loadData()
+    }, [user, api])
+
+    if (!user) return <div>Please log in</div>
+
+    return (
+        <div className="space-y-6">
+            {/* Profile Header */}
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                <div className="flex justify-between items-start">
+                    <div>
+                        <h1 className="text-2xl font-bold text-gray-900">{profileData?.name || 'Loading...'}</h1>
+                        <p className="text-gray-500">{profileData?.email || user.email}</p>
+                        <p className="text-gray-400 text-sm mt-1">{profileData?.phone}</p>
+                        <p className="text-gray-400 text-sm">{profileData?.address}</p>
+                    </div>
+                    <button
+                        onClick={logout}
+                        className="text-sm text-red-600 hover:bg-red-50 px-3 py-1 rounded transition-colors"
+                    >
+                        Sign Out
+                    </button>
+                </div>
+            </div>
+
+            {/* Notifications Section */}
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                <div className="flex justify-between items-center mb-4">
+                    <h3 className="text-lg font-semibold text-gray-800">Notifications</h3>
+                    <button
+                        onClick={() => api.notification.markAllRead(user.id).then(() => setNotifications([]))}
+                        className="text-xs text-blue-600 hover:underline"
+                    >
+                        Mark all read
+                    </button>
+                </div>
+
+                {loading && <p className="text-gray-400 text-sm">Loading...</p>}
+
+                <ul className="space-y-3">
+                    {notifications.length === 0 && !loading ? (
+                        <li className="text-gray-400 text-sm italic">No new notifications</li>
+                    ) : (
+                        notifications.map(n => (
+                            <li key={n.id} className={`p-3 rounded border ${n.read ? 'bg-gray-50 border-gray-100' : 'bg-blue-50 border-blue-100'}`}>
+                                <div className="font-medium text-sm text-gray-900">{n.title}</div>
+                                <div className="text-sm text-gray-600">{n.message}</div>
+                            </li>
+                        ))
+                    )}
+                </ul>
+            </div>
+        </div>
+    )
 }

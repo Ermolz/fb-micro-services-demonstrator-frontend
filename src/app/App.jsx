@@ -6,7 +6,7 @@ import AuthPage from '../pages/AuthPage.jsx'
 import UserProfile from '../pages/UserProfile.jsx'
 import OrdersPage from '../pages/OrdersPage.jsx'
 import PaymentPage from '../pages/PaymentPage.jsx'
-import RequestLogger from '../logger/RequestLogger.jsx'
+import RequestLogger from '../components/RequestLogger.jsx'
 
 export default function App() {
   return (
